@@ -1,0 +1,3 @@
+# Internal Starlark helpers and linker scripts.
+
+exports_files(["extension_exports.lds"])
