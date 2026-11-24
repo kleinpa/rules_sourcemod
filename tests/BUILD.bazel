@@ -1,0 +1,401 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load(
+    "//:defs.bzl",
+    "platform_transition_pkg",
+    "sourcemod_addon",
+    "sourcemod_extension",
+    "sourcemod_library",
+    "sourcemod_plugin",
+    "sourcemod_tar",
+    "sourcemod_test",
+)
+load("//sourcemod:plugins.bzl", "BUNDLED_PLUGINS")
+load(":extension_exports_test.bzl", "extension_exports_test")
+load(":glibc_floor_test.bzl", "glibc_floor_test")
+load(
+    ":package_layout_test.bzl",
+    "addon_layout_test",
+    "extension_linux32_suffix_test",
+    "extension_linux_suffix_test",
+    "extension_windows_suffix_test",
+    "plugin_layout_test",
+)
+load(":smx_version_test.bzl", "smx_version_test")
+load(":symbol_closure_test.bzl", "symbol_closure_test")
+
+package(default_visibility = ["//visibility:private"])
+
+sourcemod_library(
+    name = "math_util_lib",
+    testonly = True,
+    hdrs = ["fixtures/include/mylib/math_util.inc"],
+    strip_include_prefix = "fixtures/include",
+)
+
+_STRICT_EXTENSION_COPTS = select({
+    "@rules_cc//cc/compiler:msvc-cl": ["/WX"],
+    "//conditions:default": [
+        "-Wextra",
+        "-Werror",
+    ],
+})
+
+sourcemod_extension(
+    name = "test_ext",
+    testonly = True,
+    srcs = ["fixtures/test_ext.cpp"],
+    hdrs = ["fixtures/smsdk_config.h"],
+    copts = _STRICT_EXTENSION_COPTS,
+    includes = ["fixtures"],
+    pawn_hdrs = ["test_ext.inc"],
+    tags = ["manual"],
+)
+
+sourcemod_extension(
+    name = "test_branched_ext",
+    testonly = True,
+    srcs = ["fixtures/test_ext.cpp"],
+    hdrs = ["fixtures/smsdk_config.h"],
+    autoload = True,
+    branch = "tf2",
+    copts = _STRICT_EXTENSION_COPTS,
+    extension_name = "custom_tf2",
+    includes = ["fixtures"],
+    pawn_hdrs = ["test_ext.inc"],
+    tags = ["manual"],
+)
+
+sourcemod_extension(
+    name = "test_multi_ext",
+    testonly = True,
+    srcs = ["fixtures/test_ext.cpp"],
+    hdrs = ["fixtures/smsdk_config.h"],
+    autoload = True,
+    branches = [
+        "css",
+        "tf2",
+        "l4d2",
+        "sdk2013",
+    ],
+    copts = _STRICT_EXTENSION_COPTS,
+    extension_name = "multi",
+    includes = ["fixtures"],
+    pawn_hdrs = ["test_ext.inc"],
+    tags = ["manual"],
+)
+
+sourcemod_extension(
+    name = "test_detour_ext",
+    testonly = True,
+    srcs = ["fixtures/test_detour_ext.cpp"],
+    hdrs = ["fixtures/smsdk_config.h"],
+    copts = _STRICT_EXTENSION_COPTS,
+    includes = ["fixtures"],
+    tags = ["manual"],
+    deps = ["//sourcemod:detours"],
+)
+
+sourcemod_plugin(
+    name = "test_plugin",
+    testonly = True,
+    src = "fixtures/test_plugin.sp",
+    defines = ["TEST_FLAG"],
+    deps = [
+        ":math_util_lib",
+        ":test_multi_ext",
+    ],
+    tags = ["manual"],
+)
+
+write_file(
+    name = "fixture_gamedata",
+    testonly = True,
+    out = "gamedata/test.games.txt",
+    content = ["\"Games\" {}", ""],
+)
+
+write_file(
+    name = "fixture_translation",
+    testonly = True,
+    out = "translations/de/test.phrases.txt",
+    content = ["\"Phrases\" {}", ""],
+)
+
+write_file(
+    name = "fixture_config",
+    testonly = True,
+    out = "configs/test.cfg",
+    content = ["\"Config\" {}", ""],
+)
+
+write_file(
+    name = "fixture_asset",
+    testonly = True,
+    out = "assets/materials/test.vmt",
+    content = ["\"LightmappedGeneric\" {}", ""],
+)
+
+platform_transition_pkg(
+    name = "test_multi_ext_linux32",
+    testonly = True,
+    src = ":test_multi_ext",
+    tags = ["manual"],
+    target_platform = "//platforms:linux_x86_32",
+)
+
+platform_transition_pkg(
+    name = "test_multi_ext_linux64",
+    testonly = True,
+    src = ":test_multi_ext",
+    tags = ["manual"],
+    target_platform = "//platforms:linux_x86_64",
+)
+
+sourcemod_addon(
+    name = "test_addon",
+    testonly = True,
+    autoexec_stubs = ["test_plugin"],
+    configs = [":fixture_config"],
+    deps = [
+        ":test_multi_ext_linux32",
+        ":test_multi_ext_linux64",
+        ":test_plugin",
+    ],
+    game_files = [":fixture_asset"],
+    gamedata = [":fixture_gamedata"],
+    strip_prefix = "assets",
+    tags = ["manual"],
+    translations = [":fixture_translation"],
+)
+
+sourcemod_tar(
+    name = "test_addon_tar",
+    testonly = True,
+    srcs = [":test_addon"],
+    tags = ["manual"],
+)
+
+# Transitions to linux_x86_64, so it needs a Linux C++ toolchain.
+extension_linux_suffix_test(
+    name = "extension_uses_so_suffix_on_linux_test",
+    expected_paths = ["addons/sourcemod/extensions/x64/test_ext.ext.so"],
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":test_ext",
+)
+
+extension_linux_suffix_test(
+    name = "branched_extension_layout_linux_test",
+    expected_paths = [
+        "addons/sourcemod/extensions/custom_tf2.autoload",
+        "addons/sourcemod/extensions/x64/custom_tf2.ext.2.tf2.so",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":test_branched_ext",
+)
+
+extension_linux_suffix_test(
+    name = "multi_branch_extension_layout_linux64_test",
+    expected_paths = [
+        "addons/sourcemod/extensions/multi.autoload",
+        "addons/sourcemod/extensions/x64/multi.ext.2.css.so",
+        "addons/sourcemod/extensions/x64/multi.ext.2.tf2.so",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":test_multi_ext",
+)
+
+extension_linux32_suffix_test(
+    name = "multi_branch_extension_layout_linux32_test",
+    expected_paths = [
+        "addons/sourcemod/extensions/multi.autoload",
+        "addons/sourcemod/extensions/multi.ext.2.css.so",
+        "addons/sourcemod/extensions/multi.ext.2.l4d2.so",
+        "addons/sourcemod/extensions/multi.ext.2.sdk2013.so",
+        "addons/sourcemod/extensions/multi.ext.2.tf2.so",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":test_multi_ext",
+)
+
+addon_layout_test(
+    name = "sourcemod_addon_layout_test",
+    expected_paths = [
+        "addons/sourcemod/configs/test.cfg",
+        "addons/sourcemod/extensions/multi.autoload",
+        "addons/sourcemod/extensions/multi.ext.2.css.so",
+        "addons/sourcemod/extensions/multi.ext.2.l4d2.so",
+        "addons/sourcemod/extensions/multi.ext.2.sdk2013.so",
+        "addons/sourcemod/extensions/multi.ext.2.tf2.so",
+        "addons/sourcemod/extensions/x64/multi.ext.2.css.so",
+        "addons/sourcemod/extensions/x64/multi.ext.2.tf2.so",
+        "addons/sourcemod/gamedata/test.games.txt",
+        "addons/sourcemod/plugins/test_plugin.smx",
+        "addons/sourcemod/translations/de/test.phrases.txt",
+        "cfg/sourcemod/test_plugin.cfg",
+        "materials/test.vmt",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":test_addon",
+)
+
+# Transitions to windows_x86_32; needs MSVC or the clang-cl cross toolchain.
+extension_windows_suffix_test(
+    name = "extension_uses_dll_suffix_on_windows_test",
+    expected_paths = ["addons/sourcemod/extensions/test_ext.ext.dll"],
+    tags = ["manual"],
+    target_under_test = ":test_ext",
+)
+
+extension_windows_suffix_test(
+    name = "branched_extension_layout_windows_test",
+    expected_paths = [
+        "addons/sourcemod/extensions/custom_tf2.autoload",
+        "addons/sourcemod/extensions/custom_tf2.ext.2.tf2.dll",
+    ],
+    tags = ["manual"],
+    target_under_test = ":test_branched_ext",
+)
+
+plugin_layout_test(
+    name = "plugin_installs_into_plugins_dir_test",
+    target_under_test = ":test_plugin",
+)
+
+smx_version_test(
+    name = "plugin_emits_sp1_bytecode_test",
+    plugin = ":test_plugin",
+)
+
+sourcemod_test(
+    name = "spshell_unit_test",
+    src = "fixtures/test_spshell.sp",
+    defines = [
+        "ENABLE_BONUS",
+        "EXTRA_OFFSET=5",
+    ],
+    deps = [":math_util_lib"],
+)
+
+build_test(
+    name = "branched_extension_builds_test",
+    targets = [
+        ":test_branched_ext",
+        ":test_detour_ext",
+        ":test_multi_ext",
+    ],
+)
+
+build_test(
+    name = "sourcemod_addon_builds_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    targets = [":test_addon_tar"],
+)
+
+extension_exports_test(
+    name = "extension_hides_non_entry_exports_test",
+    ext = ":test_detour_ext",
+)
+
+symbol_closure_test(
+    name = "detour_extension_resolves_its_symbols_test",
+    lib = ":test_detour_ext",
+)
+
+# Engine-independent server binaries link against neither the HL2SDK nor srcds,
+# so every symbol they reference must resolve from themselves or DT_NEEDED.
+symbol_closure_test(
+    name = "loader_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:loader",
+)
+
+symbol_closure_test(
+    name = "logic_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:logic",
+)
+
+symbol_closure_test(
+    name = "topmenus_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:topmenus",
+)
+
+symbol_closure_test(
+    name = "bintools_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:bintools",
+)
+
+symbol_closure_test(
+    name = "clientprefs_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:clientprefs",
+)
+
+symbol_closure_test(
+    name = "sqlite_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:sqlite",
+)
+
+symbol_closure_test(
+    name = "geoip_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:geoip",
+)
+
+symbol_closure_test(
+    name = "regex_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:regex",
+)
+
+symbol_closure_test(
+    name = "webternet_resolves_its_symbols_test",
+    lib = "@sourcemod_sdk//:webternet",
+)
+
+build_test(
+    name = "builtin_plugins_build_test",
+    targets = ["//sourcemod:plugin_" + name for name in BUNDLED_PLUGINS],
+)
+
+# Each preset is skipped on platforms its branch cannot target.
+build_test(
+    name = "sourcemod_cstrike_builds_test",
+    targets = ["//sourcemod:sourcemod_cstrike"],
+)
+
+build_test(
+    name = "sourcemod_tf2_builds_test",
+    targets = ["//sourcemod:sourcemod_tf2"],
+)
+
+build_test(
+    name = "sourcemod_hl2dm_builds_test",
+    targets = ["//sourcemod:sourcemod_hl2dm"],
+)
+
+build_test(
+    name = "sourcemod_dods_builds_test",
+    targets = ["//sourcemod:sourcemod_dods"],
+)
+
+build_test(
+    name = "sourcemod_l4d2_builds_test",
+    targets = ["//sourcemod:sourcemod_l4d2"],
+)
+
+build_test(
+    name = "sourcemod_sdk2013_builds_test",
+    targets = ["//sourcemod:sourcemod_sdk2013"],
+)
+
+build_test(
+    name = "sourcemod_ep1_builds_test",
+    targets = ["//sourcemod:sourcemod_ep1"],
+)
+
+# Shipped binaries must load on glibc 2.31 / GCC 10 runtimes (Debian 11+), which
+# the hermetic //linux toolchain guarantees regardless of the build host.
+glibc_floor_test(
+    name = "sourcemod_cstrike_glibc_floor_test",
+    srcs = [
+        ":test_ext",
+        "//sourcemod:sourcemod_cstrike",
+    ],
+)
