@@ -1,0 +1,21 @@
+load("@rules_sourcemod//:defs.bzl", "sourcemod_library", "sourcemod_plugin", "sourcemod_test")
+
+sourcemod_library(
+    name = "quota",
+    hdrs = ["include/bot_fill/quota.inc"],
+    strip_include_prefix = "include",
+)
+
+sourcemod_plugin(
+    name = "plugin",
+    src = "bot_fill.sp",
+    plugin_name = "bot_fill",
+    visibility = ["//visibility:public"],
+    deps = [":quota"],
+)
+
+sourcemod_test(
+    name = "bot_fill_test",
+    src = "bot_fill_test.sp",
+    deps = [":quota"],
+)
